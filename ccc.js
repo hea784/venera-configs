@@ -8,17 +8,32 @@ class CCC extends ComicSource {
     // unique id of the source
     key = "ccc"
 
-    version = "1.0.1"
+    version = "1.0.2"
 
     minAppVersion = "1.6.0"
 
     // update url
-    url = "https://cdn.jsdelivr.net/gh/venera-app/venera-configs@main/ccc.js"
+    url = "https://cdn.jsdelivr.net/gh/hea784/venera-configs@main/ccc.js"
 
     apiUrl = "https://api.creative-comic.tw"
 
-    processToken(body) {
-        const result = JSON.parse(body);
+    // 统一解析：先校验 HTTP 状态，再解析 JSON。CCC 在 5xx/维护时会返回
+    // HTML 错误页，直接 JSON.parse 会冒 SyntaxError（客户端显示"语法无效"）。
+    parseJson(res) {
+        if (!res) throw new Error("網路請求失敗: 無回應");
+        if (res.status == 401) throw new Error("登錄已失效，請重新登錄");
+        if (res.status != 200) throw new Error(`API 請求失敗: HTTP ${res.status}`);
+        const text = String(res.body == null ? "" : res.body).trim();
+        if (!text) throw new Error(`API 返回空響應 (HTTP ${res.status})`);
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            throw new Error(`API 返回非 JSON 內容 (HTTP ${res.status}): ${text.slice(0, 80)}`);
+        }
+    }
+
+    processToken(res) {
+        const result = this.parseJson(res);
         if (result.code != 0) {
             throw "登錄失敗";
         }
@@ -41,7 +56,7 @@ class CCC extends ComicSource {
                     "refresh_token": this.loadData("refreshToken")
                 });
                 if (res.body.search("Token has been revoked") == -1) {
-                    this.processToken(res.body);
+                    this.processToken(res);
                 } else {
                     const accountData = this.loadData("account");
                     if (accountData) {
@@ -71,7 +86,7 @@ class CCC extends ComicSource {
     async parseComics(url) {
         const res = await Network.get(url, await this.getApiHeaders());
         const result = [];
-        const jsonData = JSON.parse(res.body)["data"];
+        const jsonData = this.parseJson(res)["data"];
         for (let c of jsonData["data"]) {
             const tags = [];
             for (let a of c["author"]) {
@@ -102,7 +117,7 @@ class CCC extends ComicSource {
          */
         login: async (account, pwd) => {
             let res = await Network.get(`${this.apiUrl}/recaptcha#${randomInt(0, 999)}`, await this.getApiHeaders(true)); //使用隨機fragment來強制url重新加載
-            const captcha = JSON.parse(res.body);
+            const captcha = this.parseJson(res);
             if (captcha.message != "ok") {
                 throw "登錄失敗";
             }
@@ -116,7 +131,7 @@ class CCC extends ComicSource {
                 "key": captcha.result.key,
                 "captcha": captcha_code
             })
-            this.processToken(res.body);
+            this.processToken(res);
             return "ok";
         },
 
@@ -191,7 +206,7 @@ class CCC extends ComicSource {
             load: async () => {
                 const res = await Network.get(`${this.apiUrl}/public/home_v2`, await this.getApiHeaders());
                 const result = {};
-                const jsonData = JSON.parse(res.body)["data"];
+                const jsonData = this.parseJson(res)["data"];
                 let curTitle = null;
                 for (let data of jsonData["templates"]) {
                     if ([4, 5].indexOf(data["type"]) != -1) {
@@ -487,7 +502,7 @@ class CCC extends ComicSource {
                 throw "請先登錄";
             }
             const res = await Network.put(`${this.apiUrl}/book/${comicId}/collect`, await this.getApiHeaders(), { "is_collected": isAdding });
-            if (JSON.parse(res.body)["message"] != "ok") {
+            if (this.parseJson(res)["message"] != "ok") {
                 throw `${isAdding ? "添加" : "移除"}收藏失敗`;
             }
             return "ok";
@@ -527,7 +542,7 @@ class CCC extends ComicSource {
          */
         loadInfo: async (id) => {
             const res = await Network.get(`${this.apiUrl}/book/${id}/info`, await this.getApiHeaders());
-            const jsonData = JSON.parse(res.body)["data"];
+            const jsonData = this.parseJson(res)["data"];
             const authors = [];
             for (let a of jsonData["author"]) {
                 authors.push(a["name"]);
@@ -537,13 +552,13 @@ class CCC extends ComicSource {
                 tags.push(t["name"]);
             }
             const chapter_res = await Network.get(`${this.apiUrl}/book/${id}/chapter`, await this.getApiHeaders());
-            const chapterData = JSON.parse(chapter_res.body)["data"];
+            const chapterData = this.parseJson(chapter_res)["data"];
             const chapters = {};
             for (let c of chapterData["chapters"]) {
                 chapters[c["id"].toString()] = `${!this.comic.freeRead(c) ? "[付費]" : ""}${c["vol_name"]}-${c["name"]}`;
             }
             const recommend_res = await Network.get(`${this.apiUrl}/book/${id}/recommend`, await this.getApiHeaders());
-            const recommendData = JSON.parse(recommend_res.body)["data"];
+            const recommendData = this.parseJson(recommend_res)["data"];
             const recommends = [];
             for (let r of recommendData["hot"]) {
                 recommends.push({
@@ -607,7 +622,7 @@ class CCC extends ComicSource {
                 ]);
                 return { images: [] };
             }
-            const jsonData = JSON.parse(res.body)["data"];
+            const jsonData = this.parseJson(res)["data"];
             const images = [];
             for (let img of jsonData["chapter"]["proportion"]) {
                 images.push(img["id"].toString());
@@ -625,7 +640,7 @@ class CCC extends ComicSource {
          */
         onImageLoad: async (url, comicId, epId) => {
             const res = await Network.get(`${this.apiUrl}/book/chapter/image/${url}`, await this.getApiHeaders());
-            const encryptedKey = Convert.decodeBase64(JSON.parse(res.body)["data"]["key"]);
+            const encryptedKey = Convert.decodeBase64(this.parseJson(res)["data"]["key"]);
             let token = this.loadData("token");
             if (token == null) {
                 token = "freeforccc2020reading";
@@ -669,7 +684,7 @@ class CCC extends ComicSource {
             const res = await Network.get(`${this.apiUrl}/book/${comicId}/reply?page=${page}&rows_per_page=20&sort_by=created_at&descending=true#${randomInt(0, 999)}`,
                 //使用隨機fragment來强制url重新加載
                 await this.getApiHeaders());
-            const jsonData = JSON.parse(res.body)["data"];
+            const jsonData = this.parseJson(res)["data"];
             let maxPage = 0;
             const comments = [];
             if (replyTo) {
@@ -735,7 +750,7 @@ class CCC extends ComicSource {
             const headers = await this.getApiHeaders();
             headers["Content-Type"] = `multipart/form-data; boundary=${boundary}`;
             const res = await Network.post(url, headers, body);
-            if (JSON.parse(res.body)["message"] != "ok") {
+            if (this.parseJson(res)["message"] != "ok") {
                 throw "評論失敗";
             }
             return "ok";
@@ -746,7 +761,7 @@ class CCC extends ComicSource {
             }
             const res = await Network.put(`${this.apiUrl}/book/reply/${commentId.split("@")[0]}/like`,
                 await this.getApiHeaders(), { "is_like": isLike ? 1 : 0 });
-            if (JSON.parse(res.body)["message"] != "ok") {
+            if (this.parseJson(res)["message"] != "ok") {
                 throw "點贊失敗";
             }
             return "ok";

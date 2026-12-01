@@ -7,12 +7,12 @@ class Ehentai extends ComicSource {
     // unique id of the source
     key = "ehentai"
 
-    version = "1.2.0"
+    version = "1.2.1"
 
     minAppVersion = "1.5.3"
 
     // update url
-    url = "https://cdn.jsdelivr.net/gh/venera-app/venera-configs@main/ehentai.js"
+    url = "https://cdn.jsdelivr.net/gh/hea784/venera-configs@main/ehentai.js"
 
     /**
      * cached api key
@@ -25,6 +25,27 @@ class Ehentai extends ComicSource {
      * @type {string | null}
      */
     uid = null
+
+    /**
+     * Safe JSON parse for network responses. E-Hentai's API returns an HTML
+     * error page (or an empty body) during maintenance / 5xx bursts; parsing
+     * that directly raises a bare SyntaxError, which the client surfaces as
+     * "invalid syntax". Fail with the HTTP status instead.
+     * @param res
+     */
+    parseJson(res) {
+        if (!res) throw new Error("Network request failed: no response")
+        if (res.status !== 200) {
+            throw new Error(`API request failed: HTTP ${res.status}`)
+        }
+        const text = String(res.body == null ? "" : res.body).trim()
+        if (!text) throw new Error(`API returned an empty body (HTTP ${res.status})`)
+        try {
+            return JSON.parse(text)
+        } catch (e) {
+            throw new Error(`API returned non-JSON content (HTTP ${res.status}): ${text.slice(0, 80)}`)
+        }
+    }
 
     /**
      * @param url
@@ -970,7 +991,7 @@ class Ehentai extends ComicSource {
                         "mpvkey": key.mpvkey,
                         "nl": nl,
                     })
-                    let json = JSON.parse(res.body)
+                    let json = this.parseJson(res)
                     return {
                         url: json.i.toString(),
                         nl: json.s.toString()
@@ -1002,7 +1023,7 @@ class Ehentai extends ComicSource {
                         "showkey": key.showkey,
                         "nl": nl,
                     })
-                    let json = JSON.parse(res.body)
+                    let json = this.parseJson(res)
                     let i6 = json.i6
                     let reg = RegExp("nl\\('(.+?)'\\)").exec(i6)
                     nl = reg[1]
@@ -1152,7 +1173,7 @@ class Ehentai extends ComicSource {
                 'apiuid': this.uid,
             })
 
-            let json = JSON.parse(res.body)
+            let json = this.parseJson(res)
 
             if(json.error) {
                 throw json.error

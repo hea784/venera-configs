@@ -100,11 +100,18 @@ function absoluteUrl(url, baseUrl = Ikm.baseUrl) {
 }
 
 function parseJsonResponse(res, label) {
+  if (!res) throw new Error(`${label}请求失败：无响应`);
+  const text = String(res.body == null ? "" : res.body).trim();
+  if (res.status !== 200) {
+    throw new Error(
+      `${label}请求失败：HTTP ${res.status}${text ? "：" + text.slice(0, 60) : ""}`
+    );
+  }
+  if (!text) throw new Error(`${label}返回空响应`);
   try {
-    return JSON.parse(res.body);
+    return JSON.parse(text);
   } catch (_) {
-    const preview = String(res.body || "").trim().slice(0, 80);
-    throw new Error(`${label}返回的不是 JSON：${preview || "空响应"}`);
+    throw new Error(`${label}返回的不是 JSON：${text.slice(0, 80)}`);
   }
 }
 
@@ -713,9 +720,9 @@ class Ikm extends ComicSource {
   // 基础配置
   name = "爱看漫";
   key = "ikmmh";
-  version = "1.0.6";
+  version = "1.0.7";
   minAppVersion = "1.0.0";
-  url = "https://cdn.jsdelivr.net/gh/venera-app/venera-configs@main/ikmmh.js";
+  url = "https://cdn.jsdelivr.net/gh/hea784/venera-configs@main/ikmmh.js";
   // 常量定义
   static baseUrl = "https://www.ikmmh.com";
   static Mobile_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
@@ -787,7 +794,7 @@ class Ikm extends ComicSource {
           );
         }
 
-        let data = JSON.parse(res.body);
+        let data = parseJsonResponse(res, "登录接口");
         if (data.code !== 0)
           throw new Error(data.msg || "登录异常");
 
@@ -969,7 +976,7 @@ class Ikm extends ComicSource {
             );
           }
 
-          let resData = JSON.parse(res.body);
+          let resData = parseJsonResponse(res, "列表接口");
           return {
             comics: resData.data.map((e) => ({
               id: `${Ikm.baseUrl}${e.info_url}`,
@@ -1078,7 +1085,7 @@ class Ikm extends ComicSource {
             Ikm.jsonHead,
             `articleid=${id}&articlename=${encodeURIComponent(name)}`
           );
-          let data = JSON.parse(res.body);
+          let data = parseJsonResponse(res, "收藏接口");
           if (data.code !== "0") throw new Error(data.msg || "收藏失败");
           return "ok";
         } else {
@@ -1096,7 +1103,7 @@ class Ikm extends ComicSource {
             );
           }
 
-          let data = JSON.parse(res.body);
+          let data = parseJsonResponse(res, "取消收藏接口");
           if (data.code !== "0") throw new Error(data.msg || "取消收藏失败");
           return "ok";
         }

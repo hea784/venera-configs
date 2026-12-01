@@ -2,10 +2,10 @@ class Zaimanhua extends ComicSource {
   // 基础信息
   name = "再漫画";
   key = "zaimanhua";
-  version = "1.0.2";
+  version = "1.0.3";
   minAppVersion = "1.0.0";
   url =
-    "https://cdn.jsdelivr.net/gh/venera-app/venera-configs@main/zaimanhua.js";
+    "https://cdn.jsdelivr.net/gh/hea784/venera-configs@main/zaimanhua.js";
 
   // 初始化请求头
   init() {
@@ -37,7 +37,7 @@ class Zaimanhua extends ComicSource {
       return;
     }
     this.saveData("lastSign", newTime);
-    if (JSON.parse(res.body)["errno"] == 0) {
+    if (this.parseJson(res)["errno"] == 0) {
       UI.showMessage("签到成功");
     }
   }
@@ -55,7 +55,7 @@ class Zaimanhua extends ComicSource {
           `username=${username}&passwd=${encryptedPwd}`
         );
 
-        const data = JSON.parse(res.body);
+        const data = this.parseJson(res);
         if (data.errno !== 0) throw new Error(data.errmsg);
 
         this.saveData("token", data.data.user.token);
@@ -77,7 +77,21 @@ class Zaimanhua extends ComicSource {
       throw new Error("登录失效");
     }
     if (res.status !== 200) {
-      throw new Error(`请求失败: ${res.status}`);
+      throw new Error(`请求失败: HTTP ${res.status}`);
+    }
+  }
+
+  // 统一解析：先校验 HTTP 状态，再解析 JSON。站点返回 5xx/HTML 错误页时
+  // 抛出带状态码的明确错误，避免 JSON.parse 直接冒语法错误（客户端显示"语法无效"）。
+  parseJson(res) {
+    if (!res) throw new Error("网络请求失败: 无响应");
+    this.checkResponseStatus(res);
+    const text = String(res.body == null ? "" : res.body).trim();
+    if (!text) throw new Error(`服务器返回空响应 (HTTP ${res.status})`);
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      throw new Error(`服务器返回非 JSON 内容 (HTTP ${res.status}): ${text.slice(0, 80)}`);
     }
   }
 
@@ -118,7 +132,7 @@ class Zaimanhua extends ComicSource {
           this.buildUrl(`comic/update/list/0/${page}`),
           this.headers
         );
-        const data = JSON.parse(res.body).data;
+        const data = this.parseJson(res).data;
         return {
           comics: data.map((item) => this.parseComic(item)),
         };
@@ -212,7 +226,7 @@ class Zaimanhua extends ComicSource {
           this.headers
         );
         return {
-          comics: JSON.parse(res.body).data.map((item) =>
+          comics: this.parseJson(res).data.map((item) =>
             this.parseComic(item)
           ),
           maxPage: 10,
@@ -225,7 +239,7 @@ class Zaimanhua extends ComicSource {
           ),
           this.headers
         );
-        const data = JSON.parse(res.body).data;
+        const data = this.parseJson(res).data;
         return {
           comics: data.comicList.map((item) => this.parseComic(item)),
           maxPage: Math.ceil(data.totalNum / 20),
@@ -286,7 +300,7 @@ class Zaimanhua extends ComicSource {
         ),
         this.headers
       );
-      const data = JSON.parse(res.body).data.list;
+      const data = this.parseJson(res).data.list;
       return {
         comics: data.map((item) => this.parseComic(item)),
       };
@@ -303,7 +317,7 @@ class Zaimanhua extends ComicSource {
         this.buildUrl(`comic/sub/${path}?comic_id=${comicId}`),
         this.headers
       );
-      const data = JSON.parse(res.body);
+      const data = this.parseJson(res);
       if (data.errno !== 0) {
         throw new Error(data.errmsg || "操作失败");
       }
@@ -315,7 +329,7 @@ class Zaimanhua extends ComicSource {
           this.buildUrl(`comic/sub/list?status=0&page=${page}&size=20`),
           this.headers
         );
-        const data = JSON.parse(res.body).data;
+        const data = this.parseJson(res).data;
         return {
           comics: data.subList.map((item) => this.parseComic(item)) ?? [],
           maxPage: Math.ceil(data.total / 20),
@@ -342,7 +356,7 @@ class Zaimanhua extends ComicSource {
           this.headers
         );
         this.checkResponseStatus(res);
-        return JSON.parse(res.body).data.isSub;
+        return this.parseJson(res).data.isSub;
       };
       let results = await Promise.all([
         Network.get(
@@ -351,7 +365,7 @@ class Zaimanhua extends ComicSource {
         ),
         getFavoriteStatus.bind(this)(id),
       ]);
-      const response = JSON.parse(results[0].body);
+      const response = this.parseJson(results[0]);
       if (response.errno !== 0) throw new Error(response.errmsg || "加载失败");
       const data = response.data.data;
 
@@ -394,7 +408,7 @@ class Zaimanhua extends ComicSource {
         this.buildUrl(`comic/chapter/${comicId}/${epId}`),
         this.headers
       );
-      const data = JSON.parse(res.body).data.data;
+      const data = this.parseJson(res).data.data;
       return { images: data.page_url_hd || data.page_url };
     },
     
@@ -409,7 +423,7 @@ class Zaimanhua extends ComicSource {
         const res = await Network.get(url, this.headers);
         this.checkResponseStatus(res);
 
-        const response = JSON.parse(res.body);
+        const response = this.parseJson(res);
         const data = response.data;
 
         /* 空数据检查 */
@@ -493,7 +507,7 @@ class Zaimanhua extends ComicSource {
         )}&to_comment_id=${replyTo}&type=4`
       );
       this.checkResponseStatus(res);
-      let response = JSON.parse(res.body);
+      let response = this.parseJson(res);
       if (response.errno !== 0) throw new Error(response.errmsg || "加载失败");
       return "ok";
     },

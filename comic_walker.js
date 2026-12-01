@@ -1,10 +1,10 @@
 class ComicWalker extends ComicSource {
   name = "カドコミ";
   key = "comic_walker";
-  version = "1.0.1";
+  version = "1.0.2";
   minAppVersion = "1.6.0";
   url =
-    "https://cdn.jsdelivr.net/gh/venera-app/venera-configs@main/comic_walker.js";
+    "https://cdn.jsdelivr.net/gh/hea784/venera-configs@main/comic_walker.js";
 
   api_key = "ytBrdQ2ZYdRQguqEusVLxQVUgakNnVht";
 
@@ -51,6 +51,11 @@ class ComicWalker extends ComicSource {
     ) {
       return response;
     }
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(
+        `HTTP ${response.status}: ${String(response.body || "").trim().slice(0, 80)}`
+      );
+    }
     response = JSON.parse(response.body);
     if (
       response.code === "invalid_request_parameter" ||
@@ -69,6 +74,11 @@ class ComicWalker extends ComicSource {
         response.status === 204
       ) {
         return response;
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(
+          `HTTP ${response.status}: ${String(response.body || "").trim().slice(0, 80)}`
+        );
       }
       response = JSON.parse(response.body);
     }
