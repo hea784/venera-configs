@@ -27,8 +27,8 @@
     "name": "禁漫天堂",
     "fileName": "jm.js",
     "key": "jm",
-    "version": "1.4.2",
-    "description": "18comic 源。fork 修复：域名默认初值消除 baseUrl 崩溃 + 剔除 newsvr 下发死节点(cdnbtd.cc TLS eof) + 图床探活。",
+    "version": "1.4.3",
+    "description": "18comic 源。fork 修复：域名默认初值消除 baseUrl 崩溃 + 剔除死节点 + 图床探活 + 响应外壳/解密负载 JSON 校验（200 维护页不再显示“语法无效”，newsvr 异常回退内置线路）。",
     "url": "https://cdn.jsdelivr.net/gh/hea784/venera-configs@main/jm.js"
   },
   {

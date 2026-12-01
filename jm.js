@@ -7,7 +7,7 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "1.4.2"
+    version = "1.4.3"
 
     minAppVersion = "1.5.0"
 
@@ -160,9 +160,13 @@ class JM extends ComicSource {
             res = null;
         }
         if (res && res.status === 200) {
-            let data = this.convertData(res.body, domainSecret)
-            let json = JSON.parse(data)
-            if (json["Server"]) {
+            let json = null
+            try {
+                json = JSON.parse(this.convertData(res.body, domainSecret))
+            } catch (e) {
+                json = null
+            }
+            if (json && json["Server"]) {
                 title = "Update Success"
                 message = "\n"
                 // 剔除下发列表里的死节点，不足 4 条时用内置线路补齐，
@@ -297,6 +301,28 @@ class JM extends ComicSource {
      * @param secret {string}
      * @returns {string}
      */
+    // 解析加密响应外壳。站点维护/Cloudflare 验证页会返回 HTML，
+    // 直接 JSON.parse 会抛 SyntaxError（客户端显示“语法无效”）。
+    parseEnvelope(res) {
+        const text = String(res.body == null ? "" : res.body).trim()
+        try {
+            return JSON.parse(text)
+        } catch (e) {
+            throw new Error(`接口返回非 JSON 内容 (HTTP ${res.status})，疑似維護/驗證頁: ${text.slice(0, 80)}`)
+        }
+    }
+
+    // 校验解密后的负载确实可解析，避免各调用点 JSON.parse 冒语法错误。
+    assertJsonPayload(payload) {
+        const text = String(payload == null ? "" : payload).trim()
+        try {
+            JSON.parse(text)
+            return text
+        } catch (e) {
+            throw new Error(`接口返回格式异常，疑似維護/驗證頁: ${text.slice(0, 80)}`)
+        }
+    }
+
     convertData(input, secret) {  
         let key = Convert.encodeUtf8(Convert.hexEncode(Convert.md5(Convert.encodeUtf8(secret))))
         let data = Convert.decodeBase64(input)
@@ -324,8 +350,11 @@ class JM extends ComicSource {
         let res = await Network.get(url, this.getApiHeaders(time))
         if(res.status !== 200) {
             if(res.status === 401) {
-                let json = JSON.parse(res.body)
-                let message = json.errorMsg
+                let message = null
+                try {
+                    let json = JSON.parse(String(res.body ?? ""))
+                    message = json.errorMsg
+                } catch (e) { }
                 if(message === "請先登入會員" && this.isLogged) {
                     throw 'Login expired'
                 }
@@ -333,12 +362,12 @@ class JM extends ComicSource {
             }
             throw 'Invalid Status Code: ' + res.status
         }
-        let json = JSON.parse(res.body)
+        let json = this.parseEnvelope(res)
         let data = json.data
         if(typeof data !== 'string') {
             throw 'Invalid Data'
         }
-        return this.convertData(data, `${time}${kJmSecret}`)
+        return this.assertJsonPayload(this.convertData(data, `${time}${kJmSecret}`))
     }
 
     async post(url, body) {
@@ -350,8 +379,11 @@ class JM extends ComicSource {
         }, body)
         if(res.status !== 200) {
             if(res.status === 401) {
-                let json = JSON.parse(res.body)
-                let message = json.errorMsg
+                let message = null
+                try {
+                    let json = JSON.parse(String(res.body ?? ""))
+                    message = json.errorMsg
+                } catch (e) { }
                 if(message === "請先登入會員" && this.isLogged) {
                     throw 'Login expired'
                 }
@@ -359,12 +391,12 @@ class JM extends ComicSource {
             }
             throw 'Invalid Status Code: ' + res.status
         }
-        let json = JSON.parse(res.body)
+        let json = this.parseEnvelope(res)
         let data = json.data
         if(typeof data !== 'string') {
             throw 'Invalid Data'
         }
-        return this.convertData(data, `${time}${kJmSecret}`)
+        return this.assertJsonPayload(this.convertData(data, `${time}${kJmSecret}`))
     }
 
     async dailyCheckIn(isTask = false) {
