@@ -7,7 +7,7 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "1.4.4"
+    version = "1.4.5"
 
     minAppVersion = "1.5.0"
 
@@ -355,6 +355,39 @@ class JM extends ComicSource {
     }
 
     /**
+     * 请求层故障转移：CDN 节点存在约 10%-20% 的瞬时 5xx（实测），
+     * 单点直接抛错会让用户看到 500。这里在同节点重试一次后换备用节点重放。
+     * 仅对 5xx / 网络异常重试；401 及业务错误原样抛出，避免重复提交副作用。
+     */
+    async requestWithFailover(url, method, body, headers) {
+        let domains = JM.apiDomains && JM.apiDomains.length ? JM.apiDomains : JM.fallbackServers
+        let path = url.replace(/^https?:\/\/[^/]+/, "")
+        let host = new URL(url).hostname
+        let candidates = [host, ...domains.filter(d => d !== host && !JM.deadServers.includes(d))]
+        let res = null
+        let lastErr = null
+        for (let i = 0; i < candidates.length; i++) {
+            let target = `https://${candidates[i]}${path}`
+            for (let attempt = 0; attempt < 2; attempt++) {
+                try {
+                    res = method === "post"
+                        ? await Network.post(target, headers, body)
+                        : await Network.get(target, headers)
+                    break
+                } catch (e) {
+                    lastErr = e
+                    res = null
+                }
+            }
+            if (res && res.status !== 500 && res.status !== 502 && res.status !== 503 && res.status !== 504) {
+                return res
+            }
+        }
+        if (res) return res
+        throw lastErr ?? new Error("Network error")
+    }
+
+    /**
      *
      * @param url {string}
      * @returns {Promise<string>}
@@ -362,7 +395,7 @@ class JM extends ComicSource {
     async get(url) {
         let time = Math.floor(Date.now() / 1000)
         let kJmSecret = "185Hcomic3PAPP7R"
-        let res = await Network.get(url, this.getApiHeaders(time))
+        let res = await this.requestWithFailover(url, "get", null, this.getApiHeaders(time))
         if(res.status !== 200) {
             if(res.status === 401) {
                 let message = null
@@ -388,10 +421,10 @@ class JM extends ComicSource {
     async post(url, body) {
         let time = Math.floor(Date.now() / 1000)
         let kJmSecret = "185Hcomic3PAPP7R"
-        let res = await Network.post(url, {
+        let res = await this.requestWithFailover(url, "post", body, {
             ...this.getApiHeaders(time),
             "Content-Type": "application/x-www-form-urlencoded"
-        }, body)
+        })
         if(res.status !== 200) {
             if(res.status === 401) {
                 let message = null

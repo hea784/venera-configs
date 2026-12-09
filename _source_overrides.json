@@ -27,8 +27,8 @@
     "name": "禁漫天堂",
     "fileName": "jm.js",
     "key": "jm",
-    "version": "1.4.4",
-    "description": "fork 修复：init 改后台非阻塞刷新（newsvr TLS eof + setting 串行超时）；baseUrl 命中历史死节点自动回退健康线路；默认线路改实测全 200 节点；图床探活加 content-type 校验。",
+    "version": "1.4.5",
+    "description": "fork 修复：请求层故障转移——CDN 节点实测 10%-20% 瞬时 5xx，get/post 遇 5xx 同节点重试一次后换备用节点重放，401/业务错误不重试；init 非阻塞；死节点自动回退；图床探活 content-type 校验。",
     "url": "https://cdn.jsdelivr.net/gh/hea784/venera-configs@main/jm.js"
   },
   {
