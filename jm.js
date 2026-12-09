@@ -7,7 +7,7 @@ class JM extends ComicSource {
     // unique id of the source
     key = "jm"
 
-    version = "1.4.3"
+    version = "1.4.4"
 
     minAppVersion = "1.5.0"
 
@@ -20,24 +20,29 @@ class JM extends ComicSource {
 
     dailyCheckInInProgress = false
 
-    // 2026-10-13 实测存活线路（旧 cdntwice/cdnsha/cdnaspa/cdnntr 已全部 404/超时）
+    // 2026-12-09 实测：cdngwc.net / cdnutc.cc 连续 5 次全 200，作为默认线路。
+    // cdnutc.club / cdnhjk.net / cdngwc.cc / cdnutc.me 间歇 500（使用者日志反复报错），
+    // 从下发列表剔除。旧 cdntwice/cdnsha/cdnaspa/cdnntr 已全部 404/超时。
+    // 实测稳定 200 的节点；cdnhjk.net 反复 500/Invalid Data（使用者日志），已剔除。
     static fallbackServers = [
-        "www.cdnhjk.net",
-        "www.cdngwc.cc",
-        "www.cdngwc.net",
+        "www.cdnutc.cc",
         "www.cdngwc.club",
+        "www.cdngwc.net",
     ];
 
-    // newsvr 会下发已失效线路：cdnbtd.cc 出现 TLS handshake eof（使用者日志），
+    // newsvr 会下发已失效线路（cdnbtd.cc TLS handshake eof、cdnutc.club 间歇 500），
     // 命中即整源不可用。这些域名永久剔除，不进入 apiDomains。
     static deadServers = [
         "www.cdnbtd.cc",
-        "www.cdnutc.cc",
+        "www.cdnutc.club",
+        "www.cdnutc.me",
+        "www.cdngwc.cc",
+        "www.cdnhjk.net",
     ];
 
     // apiDomains 必须始终有初值：baseUrl 可能在 refreshApiDomains 完成前就被
     // loadInfo 访问（日志里 JS 错误比 newsvr 响应早 730ms），undefined 会直接崩溃。
-    static apiDomains = ["www.cdngwc.net", "www.cdngwc.club", "www.cdnhjk.net", "www.cdngwc.cc"]
+    static apiDomains = ["www.cdnutc.cc", "www.cdngwc.club", "www.cdngwc.net"]
 
     static imageUrl = "https://cdn-msp.jmapinodeudzn.net"
 
@@ -50,7 +55,12 @@ class JM extends ComicSource {
     get baseUrl() {
         let index = parseInt(this.loadSetting('apiDomain')) - 1
         let domains = JM.apiDomains && JM.apiDomains.length ? JM.apiDomains : JM.fallbackServers
-        let domain = domains[index] || domains[0]
+        // 用户历史保存的线路可能指向已剔除的死节点（日志中 cdnhjk.net 反复 500/
+        // Invalid Data），命中则回退到列表里第一个健康节点，避免整源不可用。
+        let domain = domains[index]
+        if (!domain || JM.deadServers.includes(domain)) {
+            domain = domains.find(d => !JM.deadServers.includes(d)) || domains[0]
+        }
         return `https://${domain}`
     }
 
@@ -133,13 +143,14 @@ class JM extends ComicSource {
     }
 
     async init() {
-        if (this.loadSetting('refreshDomainsOnStart')) await this.refreshApiDomains(false)
-        // 图床刷新依赖网络请求，节点 TLS 失败不应阻塞整个源加载。
-        try {
-            await this.refreshImgUrl(false)
-        } catch (e) {
-            // 保留内置图床，静默降级（imageUrl 已有默认初值）。
+        // Venera 对 init() 有 15 秒硬超时（使用者日志 TimeoutException）。
+        // newsvr 域名 TLS handshake eof 会卡 10 秒，节点 setting 再卡 10 秒，
+        // 串行 await 必然超时导致整源加载失败。内置线路/图床已有可用初值，
+        // 改为启动后台刷新，不阻塞初始化。
+        if (this.loadSetting('refreshDomainsOnStart')) {
+            this.refreshApiDomains(false).catch(() => {})
         }
+        this.refreshImgUrl(false).catch(() => {})
     }
 
     /**
@@ -261,7 +272,11 @@ class JM extends ComicSource {
     async isImageHostAlive(host) {
         try {
             let res = await Network.get(`${host}/media/albums/1_3x4.jpg`, this.getImgHeaders())
-            return res.status === 200
+            // 死图床会返回 200 的 HTML 维护页（使用者日志 type=text/html），
+            // 只判状态码会误判为存活，必须确认内容确实是图片。
+            if (res.status !== 200) return false
+            let type = String(res.headers?.["content-type"] ?? res.headers?.["Content-Type"] ?? "")
+            return type === "" || /^image\//i.test(type)
         } catch (e) {
             return false
         }

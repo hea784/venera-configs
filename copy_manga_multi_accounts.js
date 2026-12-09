@@ -4,7 +4,7 @@ class CopyManga extends ComicSource {
 
     key = "copy_manga_multi_accounts"
 
-    version = "1.4.2"
+    version = "1.4.3"
 
     minAppVersion = "1.6.0"
 
@@ -80,9 +80,15 @@ class CopyManga extends ComicSource {
 
     static defaultImageQuality = "1500"
 
-    static defaultApiUrl = 'api.copy2000.online'
+    static defaultApiUrl = 'api.copy202601.com'
 
-    static searchApi = "/api/kb/web/searchb/comics"
+    // 官网搜索页实测 countApi 已从 searchb 迁移到 searchcl
+    static searchApi = "/api/kb/web/searchcl/comics"
+
+    // network2 下发的 api 偶发被污染成野域名（实测连续 5 次返回 t66y.com），
+    // 只接受形如 api.<主域> 的合法地址，其余一律忽略并保留内置线路。
+    static apiHostPattern = /^api\.[a-z0-9-]+(\.[a-z0-9-]+)+$/i
+    static searchPageHosts = ["www.copy20.com", "www.copy5000.com"]
 
     get deviceinfo() {
         let info = this.loadData("_deviceinfo");
@@ -1386,24 +1392,39 @@ class CopyManga extends ComicSource {
     }
 
     async refreshSearchApi() {
-        let url = "https://www.copy20.com/search"
-        let res = await fetch(url)
-        let searchApi = ""
-        if (res.status === 200) {
-            let text = await res.text()
-            let match = text.match(/const countApi = "([^"]+)"/)
-            if (match && match[1]) {
-                CopyManga.searchApi = match[1]
+        // 搜索页偶发 Connection reset（使用者日志），裸 fetch 抛异常会中断 init()。
+        // 逐个域名尝试，任一成功即提取 countApi；全部失败则保留静态值。
+        for (let host of CopyManga.searchPageHosts) {
+            let res;
+            try {
+                res = await Network.get(`https://${host}/search`, {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/119.0.0.0 Safari/537.36",
+                });
+                if (res.status !== 200) continue;
+                let match = String(res.body ?? "").match(/const countApi = "([^"]+)"/);
+                if (match && match[1]) {
+                    CopyManga.searchApi = match[1];
+                    return;
+                }
+            } catch (e) {
+                // 换下一个候选域名
             }
         }
     }
 
     async refreshAppApi() {
         const url = "https://api.copy-manga.com/api/v3/system/network2?platform=3"
-        const res = await fetch(url, { headers: this.headers });
-        if (res.status === 200) {
-            let data = await res.json();
-            this.settings.base_url = data.results.api[0][0];
+        try {
+            const res = await Network.get(url, this.headers);
+            if (res.status !== 200) return;
+            let data = JSON.parse(res.body);
+            let host = data?.results?.api?.[0]?.[0];
+            // 剔除被污染的野域名；非法值一律不覆盖内置可用线路。
+            if (typeof host === "string" && CopyManga.apiHostPattern.test(host)) {
+                this.settings.base_url = host;
+            }
+        } catch (e) {
+            // network2 不可达时保留内置线路，不阻塞源加载
         }
     }
 }

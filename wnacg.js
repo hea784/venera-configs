@@ -7,14 +7,23 @@ class Wnacg extends ComicSource {
     // unique id of the source
     key = "wnacg"
 
-    version = "1.0.7"
+    version = "1.0.8"
 
     minAppVersion = "1.0.0"
 
     // update url
     url = "https://cdn.jsdelivr.net/gh/hea784/venera-configs@main/wnacg.js"
 
-    static domains = [];
+    // 2026-12-09 实测 wn01.link 发布页中提取并验证可用的站点（138 处站点特征）。
+    // 原实现初始为空，发布页 wn01.link 超时（使用者日志）时 baseUrl 为 undefined，整源不可用。
+    static domains = [
+        "www.wnacg.buzz",
+        "www.wnacg.site",
+        "www.wnacgfan.shop",
+        "www.wncomics.shop",
+        "www.cloudwn.shop",
+        "www.wngallery.shop",
+    ];
 
     get baseUrl() {
         let selection = this.loadSetting('domainSelection')
@@ -80,7 +89,12 @@ class Wnacg extends ComicSource {
     }
 
     async init() {
-        if (this.loadSetting('refreshDomainsOnStart')) await this.refreshDomains(false)
+        // Venera 对 init() 有 15 秒硬超时（使用者日志 TimeoutException）。
+        // wn01.link 发布页偶发 TLS/连接卡死，await 会拖垮整源加载；
+        // 改为启动后台刷新，内置域名已保证立即可用，不阻塞初始化。
+        if (this.loadSetting('refreshDomainsOnStart')) {
+            this.refreshDomains(false).catch(() => {})
+        }
     }
 
     /**
@@ -94,9 +108,9 @@ class Wnacg extends ComicSource {
         let domains = []
 
         try {
-            let res = await fetch(url)
+            let res = await Network.get(url, {})
             if (res.status == 200) {
-                let html = await res.text()
+                let html = String(res.body ?? "")
                 let document = new HtmlDocument(html)
                 // 提取所有链接
                 let links = document.querySelectorAll("a[href]")
